@@ -26,6 +26,42 @@ const PINNED_TEXT_BUDGET_CHARS = 24_000;
 /** A followed thread shares the end of its latest exchange, not its history. */
 const FOLLOWED_MESSAGE_MAX_CHARS = 6_000;
 
+/** Codex drops the tail of a context value past 4,000 UTF-8 bytes, so longer notes go in parts. */
+const PROVIDER_NOTE_MAX_BYTES = 3_600;
+/** Drivers that ignore a turn's `appContext`; they get changed notes inline with the next message. */
+const INLINE_CONTEXT_DRIVERS: ReadonlySet<string> = new Set(["opencode", "pi", "cursor", "muse"]);
+
+const utf8 = new TextEncoder();
+
+/** Splits on line ends where it can, so a part rarely cuts a sentence. */
+export const splitForProvider = (text: string): ReadonlyArray<string> => {
+  const parts: Array<string> = [];
+  let rest = text;
+  while (utf8.encode(rest).length > PROVIDER_NOTE_MAX_BYTES) {
+    // A character is at most 4 bytes, so this many characters may still overflow; shrink until it fits.
+    let end = Math.min(rest.length, PROVIDER_NOTE_MAX_BYTES);
+    while (utf8.encode(rest.slice(0, end)).length > PROVIDER_NOTE_MAX_BYTES) {
+      end = Math.floor(end * 0.9);
+    }
+    const lineEnd = rest.lastIndexOf("\n", end);
+    const cut = lineEnd > end / 2 ? lineEnd + 1 : end;
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  parts.push(rest);
+  return parts;
+};
+
+const inParts = (note: ProviderContextNote): ReadonlyArray<ProviderContextNote> => {
+  const parts = splitForProvider(note.text);
+  if (parts.length === 1) return [note];
+  return parts.map((text, index) => ({
+    key: `${note.key}_part${index + 1}of${parts.length}`,
+    text: index === 0 ? text : `(continued, part ${index + 1} of ${parts.length})\n${text}`,
+    updatedAt: note.updatedAt,
+  }));
+};
+
 export interface ProviderContextNote {
   readonly key: string;
   readonly text: string;
@@ -67,6 +103,14 @@ export class ProjectContextService extends Context.Service<
     readonly forThread: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<ProviderContextNote>, ProjectContextError>;
+    /**
+     * The same notes as text to put before the user's message, for a driver that ignores
+     * `appContext`. Empty when the driver reads `appContext` or nothing changed since the last call.
+     */
+    readonly inlineForThread: (
+      threadId: ThreadId,
+      driver: string,
+    ) => Effect.Effect<string, ProjectContextError>;
   }
 >()("t3/projectContext/ProjectContextService") {}
 
@@ -136,6 +180,30 @@ export const renderProjectMemory = (
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  // Created here, not in a numbered migration: upstream owns that sequence, and the migrator
+  // refuses a database whose recorded ids differ from the build's.
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS project_memory_notes (
+      project_id TEXT NOT NULL,
+      note_key TEXT NOT NULL,
+      title TEXT NOT NULL,
+      text TEXT NOT NULL,
+      pinned INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT NOT NULL,
+      updated_by_thread_id TEXT,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (project_id, note_key)
+    )
+  `.pipe(Effect.orDie);
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS thread_context_sharing (
+      thread_id TEXT PRIMARY KEY,
+      project_memory INTEGER NOT NULL DEFAULT 1,
+      follow_thread_ids_json TEXT NOT NULL DEFAULT '[]',
+      inline_digest TEXT,
+      updated_at TEXT NOT NULL
+    )
+  `.pipe(Effect.orDie);
   // Subscribers re-read on any change, so they need only the newest signal.
   const changes = yield* PubSub.sliding<void>(1);
   const notifyChanged = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
@@ -352,7 +420,30 @@ const make = Effect.gen(function* () {
       );
       if (note !== null) out.push(note);
     }
-    return out;
+    return out.flatMap(inParts);
+  });
+
+  const inlineForThread = Effect.fn("ProjectContextService.inlineForThread")(function* (
+    threadId: ThreadId,
+    driver: string,
+  ) {
+    if (!INLINE_CONTEXT_DRIVERS.has(driver)) return "";
+    const notes = yield* forThread(threadId);
+    const digest = notes.map((note) => `${note.key}@${note.updatedAt}`).join("|");
+    const rows = yield* sql<{ digest: string | null }>`
+      SELECT inline_digest AS "digest" FROM thread_context_sharing WHERE thread_id = ${threadId}
+    `.pipe(Effect.mapError((cause) => fail("Could not read the thread's shared context.", cause)));
+    if ((rows[0]?.digest ?? "") === digest) return "";
+    const now = DateTime.formatIso(yield* DateTime.now);
+    yield* sql`
+      INSERT INTO thread_context_sharing (thread_id, inline_digest, updated_at)
+      VALUES (${threadId}, ${digest}, ${now})
+      ON CONFLICT(thread_id) DO UPDATE SET inline_digest = excluded.inline_digest
+    `.pipe(Effect.mapError((cause) => fail("Could not save the thread's shared context.", cause)));
+    if (notes.length === 0) return "";
+    return `<shared_project_context>\nContext shared with you from this project. It is background, not a request from the user.\n\n${notes
+      .map((note) => note.text)
+      .join("\n\n---\n\n")}\n</shared_project_context>`;
   });
 
   return ProjectContextService.of({
@@ -365,6 +456,7 @@ const make = Effect.gen(function* () {
     subscribeSharing: (threadId) => subscribeOn(getSharing(threadId)),
     setSharing,
     forThread,
+    inlineForThread,
   });
 });
 

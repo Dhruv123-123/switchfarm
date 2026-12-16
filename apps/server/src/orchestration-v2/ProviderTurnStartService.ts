@@ -52,6 +52,7 @@ import { withTurnStartLease, withTurnStartReservation } from "../workspace/works
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as ProjectContext from "../projectContext.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -487,6 +488,8 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    // Optional so harnesses that build this service alone need no project memory store.
+    const projectContext = yield* Effect.serviceOption(ProjectContext.ProjectContextService);
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1870,7 +1873,19 @@ export const layer: Layer.Layer<
                 { subagentRunIds: stoppedRunIds },
               )).subagents,
             });
+      const sharedProjectContext = Option.isNone(projectContext)
+        ? ""
+        : yield* projectContext.value
+            .inlineForThread(threadId, providerThread.driver)
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Failed to read shared project context.", { cause }).pipe(
+                  Effect.as(""),
+                ),
+              ),
+            );
       const turnContext = [
+        sharedProjectContext,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE

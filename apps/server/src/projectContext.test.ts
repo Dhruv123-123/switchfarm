@@ -94,6 +94,26 @@ it.layer(layer)("ProjectContextService", (it) => {
         ["followed_thread_thread-claude"],
       );
 
+      // A driver that ignores appContext gets the notes inline, once per change.
+      assert.strictEqual(yield* context.inlineForThread(codexThread, "codex"), "");
+      assert.include(yield* context.inlineForThread(codexThread, "opencode"), "Use SQLite.");
+      assert.strictEqual(yield* context.inlineForThread(codexThread, "opencode"), "");
+
+      // Codex drops the tail of a long value, so a long note arrives in parts.
+      yield* context.setSharing({ threadId: codexThread, projectMemory: true });
+      yield* context.setNote({
+        projectId,
+        key: "long",
+        text: "line of memory\n".repeat(600),
+        updatedBy: "user",
+      });
+      const parts = (yield* context.forThread(codexThread)).filter((note) =>
+        note.key.startsWith("project_memory_long"),
+      );
+      assert.isAbove(parts.length, 1);
+      assert.isTrue(parts.every((note) => new TextEncoder().encode(note.text).length <= 4_000));
+      yield* context.setNote({ projectId, key: "long", text: "", updatedBy: "user" });
+
       // Empty text deletes.
       yield* context.setNote({ projectId, key: "decisions", text: " ", updatedBy: "user" });
       assert.deepStrictEqual(
