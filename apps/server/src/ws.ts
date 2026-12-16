@@ -156,6 +156,7 @@ import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.t
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
+import * as ProjectContext from "./projectContext.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -3358,6 +3359,7 @@ const layerWsRpc = (
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
+        const projectContext = yield* ProjectContext.ProjectContextService;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         // The service's messages are built from its own attributes, so they are safe to send.
@@ -3952,6 +3954,16 @@ const layerWsRpc = (
               Effect.andThen(scheduledTasks.setEnabled(input)),
             ),
           [WS_METHODS.homeWidgetsSubscribe]: (_input) => homeWidgets.subscribeList(),
+          [WS_METHODS.projectMemorySubscribe]: (input) =>
+            projectContext.subscribeNotes(input.projectId),
+          [WS_METHODS.projectMemorySet]: (input) =>
+            projectContext
+              .setNote({ ...input, updatedBy: "user" })
+              .pipe(Effect.map((note) => ({ note }))),
+          [WS_METHODS.projectMemoryDelete]: (input) => projectContext.deleteNote(input),
+          [WS_METHODS.threadContextSharingSubscribe]: (input) =>
+            projectContext.subscribeSharing(input.threadId),
+          [WS_METHODS.threadContextSharingSet]: (input) => projectContext.setSharing(input),
           [WS_METHODS.homeWidgetsApplyEdits]: (input) =>
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(
               Effect.andThen(homeWidgets.applyEdits(input)),

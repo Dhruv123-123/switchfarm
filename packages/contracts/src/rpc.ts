@@ -498,6 +498,18 @@ import {
   HomeWidgetListInput,
   HomeWidgetListResult,
 } from "./homeWidget.ts";
+import {
+  ProjectContextError,
+  ProjectMemoryDeleteInput,
+  ProjectMemoryDeleteResult,
+  ProjectMemoryListInput,
+  ProjectMemoryListResult,
+  ProjectMemoryNote,
+  ProjectMemorySetInput,
+  ThreadContextSharing,
+  ThreadContextSharingGetInput,
+  ThreadContextSharingSetInput,
+} from "./projectContext.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
@@ -710,6 +722,11 @@ export const WS_METHODS = {
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
+  projectMemorySubscribe: "projectMemory.subscribe",
+  projectMemorySet: "projectMemory.set",
+  projectMemoryDelete: "projectMemory.delete",
+  threadContextSharingSubscribe: "threadContextSharing.subscribe",
+  threadContextSharingSet: "threadContextSharing.set",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -2692,6 +2709,40 @@ const WsHomeWidgetsApplyEditsRpc = Rpc.make(WS_METHODS.homeWidgetsApplyEdits, {
   error: Schema.Union([HomeWidgetError, EnvironmentAuthorizationError]),
 });
 
+const projectContextError = Schema.Union([ProjectContextError, EnvironmentAuthorizationError]);
+
+const WsProjectMemorySubscribeRpc = Rpc.make(WS_METHODS.projectMemorySubscribe, {
+  payload: ProjectMemoryListInput,
+  success: ProjectMemoryListResult,
+  error: projectContextError,
+  stream: true,
+});
+
+const WsProjectMemorySetRpc = Rpc.make(WS_METHODS.projectMemorySet, {
+  payload: ProjectMemorySetInput,
+  success: Schema.Struct({ note: Schema.NullOr(ProjectMemoryNote) }),
+  error: projectContextError,
+});
+
+const WsProjectMemoryDeleteRpc = Rpc.make(WS_METHODS.projectMemoryDelete, {
+  payload: ProjectMemoryDeleteInput,
+  success: ProjectMemoryDeleteResult,
+  error: projectContextError,
+});
+
+const WsThreadContextSharingSubscribeRpc = Rpc.make(WS_METHODS.threadContextSharingSubscribe, {
+  payload: ThreadContextSharingGetInput,
+  success: ThreadContextSharing,
+  error: projectContextError,
+  stream: true,
+});
+
+const WsThreadContextSharingSetRpc = Rpc.make(WS_METHODS.threadContextSharingSet, {
+  payload: ThreadContextSharingSetInput,
+  success: ThreadContextSharing,
+  error: projectContextError,
+});
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -2849,6 +2900,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,
+  WsProjectMemorySubscribeRpc,
+  WsProjectMemorySetRpc,
+  WsProjectMemoryDeleteRpc,
+  WsThreadContextSharingSubscribeRpc,
+  WsThreadContextSharingSetRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,

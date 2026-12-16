@@ -2258,6 +2258,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:home-widgets:live",
       tag: WS_METHODS.homeWidgetsSubscribe,
     }),
+    projectMemoryLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:project-memory:live",
+      tag: WS_METHODS.projectMemorySubscribe,
+    }),
+    threadContextSharingLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:thread-context-sharing:live",
+      tag: WS_METHODS.threadContextSharingSubscribe,
+    }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -2620,6 +2628,24 @@ export function createServerEnvironmentAtoms<R, E>(
     applyHomeWidgetEdits: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:home-widget:apply-edits",
       tag: WS_METHODS.homeWidgetsApplyEdits,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    setProjectMemoryNote: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:project-memory:set",
+      tag: WS_METHODS.projectMemorySet,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    deleteProjectMemoryNote: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:project-memory:delete",
+      tag: WS_METHODS.projectMemoryDelete,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
+    setThreadContextSharing: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:thread-context-sharing:set",
+      tag: WS_METHODS.threadContextSharingSet,
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
