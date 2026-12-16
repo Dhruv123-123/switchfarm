@@ -1,0 +1,105 @@
+import { assert, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as Sqlite from "./persistence/Sqlite.ts";
+import * as ProjectContext from "./projectContext.ts";
+
+const layer = ProjectContext.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+
+const projectId = ProjectId.make("project-1");
+const claudeThread = ThreadId.make("thread-claude");
+const codexThread = ThreadId.make("thread-codex");
+
+const seedThread = Effect.fn("seedThread")(function* (threadId: ThreadId, provider: string) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_threads
+      (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+       created_at, updated_at, payload_json)
+    VALUES (${threadId}, ${projectId}, ${`${provider} thread`}, ${provider}, 'full-access',
+      'default', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '{}')
+  `;
+});
+
+const seedMessage = Effect.fn("seedMessage")(function* (
+  threadId: ThreadId,
+  id: string,
+  role: string,
+  text: string,
+  at: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_messages
+      (message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text)
+    VALUES (${id}, ${threadId}, ${role}, 0, ${at}, ${at}, ${JSON.stringify({ text })}, ${text})
+  `;
+});
+
+it.layer(layer)("ProjectContextService", (it) => {
+  it.effect("shares project memory and followed threads with a thread's agent", () =>
+    Effect.gen(function* () {
+      const context = yield* ProjectContext.ProjectContextService;
+      yield* seedThread(claudeThread, "claudeAgent");
+      yield* seedThread(codexThread, "codex");
+      yield* seedMessage(claudeThread, "m1", "user", "Which database?", "2026-01-01T00:00:01.000Z");
+      yield* seedMessage(
+        claudeThread,
+        "m2",
+        "assistant",
+        "Use SQLite.",
+        "2026-01-01T00:00:02.000Z",
+      );
+
+      // A thread's own conversation stays private until it follows another thread.
+      assert.deepStrictEqual(yield* context.forThread(codexThread), []);
+
+      yield* context.setNote({
+        projectId,
+        key: "decisions",
+        title: "Decisions",
+        text: "Ship on Friday.",
+        updatedBy: "agent",
+        threadId: claudeThread,
+      });
+      yield* context.setNote({
+        projectId,
+        key: "reference",
+        text: "Long reference.",
+        pinned: false,
+        updatedBy: "user",
+      });
+      const memory = yield* context.forThread(codexThread);
+      assert.deepStrictEqual(
+        memory.map((note) => note.key),
+        ["project_memory_decisions", "project_memory_index"],
+      );
+      assert.include(memory[0]?.text, "Ship on Friday.");
+      assert.include(memory[1]?.text, "reference");
+      assert.notInclude(memory[1]?.text, "Long reference.");
+
+      yield* context.setSharing({ threadId: codexThread, followThreadIds: [claudeThread] });
+      const followed = (yield* context.forThread(codexThread)).at(-1);
+      assert.strictEqual(followed?.key, "followed_thread_thread-claude");
+      assert.include(followed?.text, "Which database?");
+      assert.include(followed?.text, "Use SQLite.");
+
+      // Turning project memory off keeps the followed thread.
+      yield* context.setSharing({ threadId: codexThread, projectMemory: false });
+      assert.deepStrictEqual(
+        (yield* context.forThread(codexThread)).map((note) => note.key),
+        ["followed_thread_thread-claude"],
+      );
+
+      // Empty text deletes.
+      yield* context.setNote({ projectId, key: "decisions", text: " ", updatedBy: "user" });
+      assert.deepStrictEqual(
+        (yield* context.listNotes(projectId)).notes.map((note) => note.key),
+        ["reference"],
+      );
+    }),
+  );
+});

@@ -458,6 +458,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Delete", "Deleting", "Deleted", "a Home Screen widget"],
     "widget-delete",
   ),
+  t3_project_memory_read: tool(["Read", "Reading", "Read", "project memory"], "project-read"),
+  t3_project_memory_set: tool(
+    ["Update", "Updating", "Updated", "project memory"],
+    "project-update",
+  ),
   t3_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   t3_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],
