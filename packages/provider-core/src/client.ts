@@ -78,3 +78,45 @@ export function makeProviderClientRegistry(
     get: (driverKind) => (driverKind === undefined ? undefined : byDriverKind.get(driverKind)),
   };
 }
+
+/** Runs Claude Code against a Microsoft Foundry resource, so its use is billed to Azure. */
+export const claudeFoundryEnvironmentFields: ReadonlyArray<ProviderEnvironmentField> = [
+  {
+    name: "CLAUDE_CODE_USE_FOUNDRY",
+    label: "Bill to Azure (Microsoft Foundry)",
+    description:
+      "Optional. Set to 1 on an instance that should run Claude through your Azure resource instead of a Claude sign-in.",
+    placeholder: "1",
+  },
+  {
+    name: "ANTHROPIC_FOUNDRY_RESOURCE",
+    label: "Azure Foundry resource name",
+    description: "The name alone, not a URL.",
+    placeholder: "my-resource",
+  },
+  {
+    name: "ANTHROPIC_FOUNDRY_API_KEY",
+    label: "Azure Foundry API key",
+    description: "From Endpoints and keys in the Foundry portal. Leave empty to use az login.",
+    placeholder: "Paste API key",
+    sensitive: true,
+  },
+  {
+    name: "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    label: "Azure Opus deployment",
+    description: "Your deployment's name for the Opus model.",
+    placeholder: "claude-opus-4-8",
+  },
+  {
+    name: "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    label: "Azure Sonnet deployment",
+    description: "Your deployment's name for the Sonnet model.",
+    placeholder: "claude-sonnet-5",
+  },
+  {
+    name: "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    label: "Azure Haiku deployment",
+    description: "Your deployment's name for the Haiku model.",
+    placeholder: "claude-haiku-4-5",
+  },
+];
