@@ -74,6 +74,8 @@ export const ThreadContextSharing = Schema.Struct({
   projectMemory: Schema.Boolean,
   /** Threads whose latest reply is shared with this thread's agent as it changes. */
   followThreadIds: Schema.Array(ThreadId).check(Schema.isMaxLength(THREAD_FOLLOW_MAX)),
+  /** The project's one chat that is told to start, track and report on the project's threads. */
+  projectChat: Schema.Boolean,
 });
 export type ThreadContextSharing = typeof ThreadContextSharing.Type;
 
@@ -84,6 +86,8 @@ export const ThreadContextSharingSetInput = Schema.Struct({
   threadId: ThreadId,
   projectMemory: Schema.optional(Schema.Boolean),
   followThreadIds: Schema.optional(ThreadContextSharing.fields.followThreadIds),
+  /** On makes this thread the project chat in place of the project's current one. */
+  projectChat: Schema.optional(Schema.Boolean),
 });
 export type ThreadContextSharingSetInput = typeof ThreadContextSharingSetInput.Type;
 

@@ -125,6 +125,18 @@ it.layer(layer)("ProjectContextService", (it) => {
       assert.isTrue(parts.every((note) => new TextEncoder().encode(note.text).length <= 4_000));
       yield* context.setNote({ projectId, key: "long", text: "", updatedBy: "user" });
 
+      // The project chat is told its role and shown the project's other threads; one per project.
+      yield* context.setSharing({ threadId: claudeThread, projectChat: true });
+      const chatNotes = yield* context.forThread(claudeThread);
+      assert.strictEqual(chatNotes[0]?.key, "project_chat_role");
+      assert.include(chatNotes[1]?.text, codexThread);
+      assert.notInclude(chatNotes[1]?.text, `id ${claudeThread}`);
+      yield* context.setSharing({ threadId: codexThread, projectChat: true });
+      assert.isFalse((yield* context.getSharing(claudeThread)).projectChat);
+      assert.isTrue((yield* context.getSharing(codexThread)).projectChat);
+      yield* context.setSharing({ threadId: codexThread, projectChat: false });
+      assert.isFalse((yield* context.getSharing(codexThread)).projectChat);
+
       // Empty text deletes.
       yield* context.setNote({ projectId, key: "decisions", text: " ", updatedBy: "user" });
       assert.deepStrictEqual(

@@ -13,7 +13,14 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { NotebookTextIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon } from "lucide-react";
+import {
+  NetworkIcon,
+  NotebookTextIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  PlusIcon,
+} from "lucide-react";
 import { useId, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -104,6 +111,7 @@ export function ThreadSharedContextPanel(props: {
     threadId: props.threadId,
     projectMemory: true,
     followThreadIds: [],
+    projectChat: false,
   };
   const followed = new Set<string>(sharing.followThreadIds);
   const siblings = threads.filter(
@@ -129,6 +137,7 @@ export function ThreadSharedContextPanel(props: {
   const updateSharing = async (input: {
     readonly projectMemory?: boolean;
     readonly followThreadIds?: ReadonlyArray<ThreadId>;
+    readonly projectChat?: boolean;
   }) => {
     const result = await setSharing({
       environmentId: props.environmentId,
@@ -182,6 +191,28 @@ export function ThreadSharedContextPanel(props: {
       }
     >
       <div>
+        <div
+          className={cn(
+            "flex items-center gap-2 rounded-lg py-1.5",
+            THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
+          )}
+        >
+          <NetworkIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <div className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium text-foreground/80">
+              <T>Project chat</T>
+            </span>
+            <p className="truncate text-2xs text-muted-foreground">
+              <T>Starts and tracks this project's threads for you</T>
+            </p>
+          </div>
+          <Switch
+            checked={sharing.projectChat}
+            disabled={!canOperate}
+            aria-label={gt`Make this thread the project chat`}
+            onCheckedChange={(projectChat) => void updateSharing({ projectChat })}
+          />
+        </div>
         <div
           className={cn(
             "flex items-center gap-2 rounded-lg py-1.5",

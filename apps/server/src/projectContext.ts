@@ -31,6 +31,17 @@ const PROVIDER_NOTE_MAX_BYTES = 3_600;
 /** Drivers that ignore a turn's `appContext`; they get changed notes inline with the next message. */
 const INLINE_CONTEXT_DRIVERS: ReadonlySet<string> = new Set(["opencode", "pi", "cursor", "muse"]);
 
+/** The project chat is shown this many of the project's other threads. */
+const PROJECT_CHAT_ROSTER_MAX = 30;
+const PROJECT_CHAT_ROLE = [
+  "This thread is the project chat: the one place the user talks to the project as a whole. You coordinate; other threads do the work.",
+  "- For work that is more than a quick answer, start a thread in this project with create_threads or delegate_task, choosing the agent that suits the task, and give it a self-contained brief. Tell the user which thread you started.",
+  "- Follow threads with t3_thread_list, t3_thread_read and t3_thread_wait, and steer them with t3_thread_send. The list of the project's threads you are given is refreshed as they change.",
+  "- Report back here in plain words: what finished, what is still running, and what needs the user's decision. Do not paste whole transcripts.",
+  "- Keep facts every thread should know in project memory with t3_project_memory_set.",
+  "- Approvals and anything that cannot be undone stay with the user; ask here.",
+].join("\n");
+
 const utf8 = new TextEncoder();
 
 /** Splits on line ends where it can, so a part rarely cuts a sentence. */
@@ -204,6 +215,12 @@ const make = Effect.gen(function* () {
       updated_at TEXT NOT NULL
     )
   `.pipe(Effect.orDie);
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS project_chat_threads (
+      project_id TEXT PRIMARY KEY,
+      thread_id TEXT NOT NULL
+    )
+  `.pipe(Effect.orDie);
   // Subscribers re-read on any change, so they need only the newest signal.
   const changes = yield* PubSub.sliding<void>(1);
   const notifyChanged = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
@@ -338,12 +355,21 @@ const make = Effect.gen(function* () {
       NodeSqliteClient.readOnly,
       Effect.mapError((cause) => fail("Could not read the thread's shared context.", cause)),
     );
+    const chats = yield* sql<{ threadId: string }>`
+      SELECT thread_id AS "threadId" FROM project_chat_threads WHERE thread_id = ${threadId}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => fail("Could not read the thread's shared context.", cause)),
+    );
+    const projectChat = chats.length > 0;
     const row = rows[0];
-    if (row === undefined) return { threadId, projectMemory: true, followThreadIds: [] };
+    if (row === undefined) {
+      return { threadId, projectMemory: true, followThreadIds: [], projectChat };
+    }
     const followThreadIds = yield* decodeFollowIds(row.followThreadIds).pipe(
       Effect.orElseSucceed(() => [] as ReadonlyArray<ThreadId>),
     );
-    return { threadId, projectMemory: row.projectMemory !== 0, followThreadIds };
+    return { threadId, projectMemory: row.projectMemory !== 0, followThreadIds, projectChat };
   });
 
   const setSharing = Effect.fn("ProjectContextService.setSharing")(function* (
@@ -358,7 +384,24 @@ const make = Effect.gen(function* () {
           (input.followThreadIds ?? current.followThreadIds).filter((id) => id !== input.threadId),
         ),
       ],
+      projectChat: input.projectChat ?? current.projectChat,
     };
+    if (next.projectChat !== current.projectChat) {
+      const projectId = yield* projectOfThread(input.threadId);
+      if (projectId === null) {
+        return yield* fail("Only a thread in a project can be the project chat.");
+      }
+      // One row per project, so turning it on here takes it from the project's previous chat.
+      yield* (
+        next.projectChat
+          ? sql`
+            INSERT INTO project_chat_threads (project_id, thread_id)
+            VALUES (${projectId}, ${input.threadId})
+            ON CONFLICT(project_id) DO UPDATE SET thread_id = excluded.thread_id
+          `
+          : sql`DELETE FROM project_chat_threads WHERE thread_id = ${input.threadId}`
+      ).pipe(Effect.mapError((cause) => fail("Could not save the project chat.", cause)));
+    }
     const now = DateTime.formatIso(yield* DateTime.now);
     const followThreadIdsJson = yield* encodeFollowIds(next.followThreadIds).pipe(
       Effect.mapError((cause) => fail("Could not save the thread's shared context.", cause)),
@@ -409,9 +452,58 @@ const make = Effect.gen(function* () {
     } satisfies ProviderContextNote;
   });
 
+  const projectChatNotes = Effect.fn("ProjectContextService.projectChatNotes")(function* (
+    threadId: ThreadId,
+  ) {
+    const projectId = yield* projectOfThread(threadId);
+    if (projectId === null) return [];
+    const threads = yield* sql<{
+      threadId: string;
+      title: string;
+      provider: string;
+      updatedAt: string;
+      runStatus: string | null;
+    }>`
+      SELECT t.thread_id AS "threadId", t.title, t.default_provider AS "provider",
+        t.updated_at AS "updatedAt",
+        (SELECT r.status FROM orchestration_v2_projection_runs r
+          WHERE r.thread_id = t.thread_id ORDER BY r.ordinal DESC LIMIT 1) AS "runStatus"
+      FROM orchestration_v2_projection_threads t
+      WHERE t.project_id = ${projectId} AND t.thread_id != ${threadId}
+        AND t.deleted_at IS NULL AND t.archived_at IS NULL
+      ORDER BY t.updated_at DESC
+      LIMIT ${PROJECT_CHAT_ROSTER_MAX}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => fail("Could not read the project's threads.", cause)),
+    );
+    const roster =
+      threads.length === 0
+        ? "The project has no other threads yet."
+        : threads
+            .map(
+              (thread) =>
+                `- "${thread.title.slice(0, 120)}" · ${thread.provider} · ${thread.runStatus ?? "no runs yet"} · updated ${thread.updatedAt} · id ${thread.threadId}`,
+            )
+            .join("\n");
+    return [
+      {
+        key: "project_chat_role",
+        text: PROJECT_CHAT_ROLE,
+        updatedAt: "1",
+      },
+      {
+        key: "project_chat_threads",
+        text: `The project's other threads, most recently active first (the user starts some by hand; treat every one as part of the project):\n${roster}`,
+        updatedAt: threads.map((thread) => `${thread.updatedAt}${thread.runStatus}`).join(","),
+      },
+    ] satisfies Array<ProviderContextNote>;
+  });
+
   const forThread = Effect.fn("ProjectContextService.forThread")(function* (threadId: ThreadId) {
     const sharing = yield* getSharing(threadId);
     const out: Array<ProviderContextNote> = [];
+    if (sharing.projectChat) out.push(...(yield* projectChatNotes(threadId)));
     if (sharing.projectMemory) {
       const projectId = yield* projectOfThread(threadId);
       if (projectId !== null) {
