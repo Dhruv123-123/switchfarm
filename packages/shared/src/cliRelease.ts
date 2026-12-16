@@ -3,7 +3,8 @@ import * as Schema from "effect/Schema";
 
 import { compareSemverVersions } from "./semver.ts";
 
-const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
+// Switch Farm (unofficial fork) must never update itself from official T3 Code releases.
+const CLI_RELEASE_REPOSITORY = "Dhruv123-123/switchfarm";
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
@@ -103,10 +104,8 @@ export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
 }
 
-export function desktopDownloadPage(channel: "latest" | "nightly"): string {
-  return channel === "nightly"
-    ? "https://t3.codes/download?channel=nightly"
-    : "https://t3.codes/download";
+export function desktopDownloadPage(_channel: "latest" | "nightly"): string {
+  return CLI_RELEASES_PAGE_URL;
 }
 
 /**

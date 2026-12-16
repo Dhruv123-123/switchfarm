@@ -191,10 +191,14 @@ const readJson = Effect.fn("claudeResetCredits.readJson")(function* <S extends S
   );
 });
 
+// Off in Switch Farm: Anthropic permits subscription OAuth tokens only in the official Claude Code binary.
+export const SUBSCRIPTION_TOKEN_CALLS_ENABLED: boolean = false;
+
 const readAccessToken = Effect.fn("claudeResetCredits.readAccessToken")(function* (
   configDir: string,
 ) {
-  if ((yield* HostProcess.Platform) === "darwin") return undefined;
+  if (!SUBSCRIPTION_TOKEN_CALLS_ENABLED || (yield* HostProcess.Platform) === "darwin")
+    return undefined;
   const path = yield* Path.Path;
   const credentials = yield* readJson(Credentials, path.join(configDir, ".credentials.json"));
   return credentials.claudeAiOauth?.accessToken?.trim() || undefined;

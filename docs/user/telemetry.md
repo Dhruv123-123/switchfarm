@@ -1,5 +1,7 @@
 # Product usage data and diagnostics
 
+> **Switch Farm (unofficial fork):** product usage events are off by default and never go to `ingest.t3.codes`. They are sent only if you set both `T3CODE_TELEMETRY_KEY` and `T3CODE_TELEMETRY_HOST` to your own ingest. The rest of this page describes upstream T3 Code.
+
 T3 Code sends lightweight product usage events and relay connection traces to keep the app reliable and fast. Prompts, responses, file contents, and credentials are never included (unless you explicitly approve an [agent feedback](#agent-feedback) card with conversation text attached).
 
 ## Product usage events

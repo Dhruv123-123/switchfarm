@@ -73,7 +73,8 @@ describe("claudeResetCreditsToContract", () => {
 });
 
 effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
-  it.effect("reads the grants with the CLI's request", () =>
+  const gated = it.effect.skipIf(!ClaudeResetCredits.SUBSCRIPTION_TOKEN_CALLS_ENABLED);
+  gated("reads the grants with the CLI's request", () =>
     Effect.gen(function* () {
       const { configDir } = yield* writeLogin;
       const client = HttpClient.make((request) => {
@@ -121,7 +122,8 @@ const consume = (client: HttpClient.HttpClient, ids = { grantId: "grant_a", requ
   });
 
 effectIt.layer(NodeServices.layer)("consumeClaudeResetCredit", (it) => {
-  it.effect("claims the grant for the organization", () =>
+  const gated = it.effect.skipIf(!ClaudeResetCredits.SUBSCRIPTION_TOKEN_CALLS_ENABLED);
+  gated("claims the grant for the organization", () =>
     Effect.gen(function* () {
       const client = HttpClient.make((request) =>
         Effect.gen(function* () {
@@ -144,7 +146,7 @@ effectIt.layer(NodeServices.layer)("consumeClaudeResetCredit", (it) => {
     }),
   );
 
-  it.effect("maps each answer to an outcome or a failure", () =>
+  gated("maps each answer to an outcome or a failure", () =>
     Effect.gen(function* () {
       for (const [result, outcome] of [
         ["not_limited", "nothingToReset"],

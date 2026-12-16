@@ -42,6 +42,7 @@ import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import * as ResetCreditCoordinator from "./resetCreditCoordinator.ts";
+import { SUBSCRIPTION_TOKEN_CALLS_ENABLED } from "./claudeResetCredits.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { makeProviderInstanceRegistry } from "./ProviderInstanceRegistry.ts";
 import { ProviderDriverError } from "./Errors.ts";
@@ -715,7 +716,8 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       return { registry, mutator, instanceId, entry, usageReads: () => usageReads };
     });
 
-  it.live.skipIf(windowsHost)(
+  const resetIt = it.live.skipIf(windowsHost || !SUBSCRIPTION_TOKEN_CALLS_ENABLED);
+  resetIt(
     "reads Claude's sign-in for its organization and reset credits only once usage access is allowed",
     () =>
       Effect.gen(function* () {
@@ -744,7 +746,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),
   );
 
-  it.live.skipIf(windowsHost)("refreshes Claude usage after redeeming a reset", () =>
+  resetIt("refreshes Claude usage after redeeming a reset", () =>
     Effect.gen(function* () {
       const { registry, instanceId } = yield* makeClaudeResetRegistry("allowed");
       const instance = yield* registry.getInstance(instanceId);
