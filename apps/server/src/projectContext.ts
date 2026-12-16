@@ -277,6 +277,12 @@ const make = Effect.gen(function* () {
         WHERE project_id = ${input.projectId} AND note_key = ${input.key}
       `;
       if (existing.length === 0) {
+        const projects = yield* sql<{ id: string }>`
+          SELECT project_id AS "id" FROM projection_projects WHERE project_id = ${input.projectId}
+        `;
+        if (projects.length === 0) {
+          return yield* fail(`No project has id ${input.projectId}. Call t3_project_list.`);
+        }
         const counted = yield* sql<{ count: number }>`
           SELECT COUNT(*) AS "count" FROM project_memory_notes WHERE project_id = ${input.projectId}
         `;

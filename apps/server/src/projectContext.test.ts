@@ -43,6 +43,17 @@ it.layer(layer)("ProjectContextService", (it) => {
   it.effect("shares project memory and followed threads with a thread's agent", () =>
     Effect.gen(function* () {
       const context = yield* ProjectContext.ProjectContextService;
+      const sql = yield* SqlClient.SqlClient;
+      const missing = yield* context
+        .setNote({ projectId, key: "decisions", text: "x", updatedBy: "client" })
+        .pipe(Effect.flip);
+      assert.include(missing.message, "t3_project_list");
+      yield* sql`
+        INSERT INTO projection_projects
+          (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES (${projectId}, 'Project', '/tmp/project', '[]', '2026-01-01T00:00:00.000Z',
+          '2026-01-01T00:00:00.000Z')
+      `;
       yield* seedThread(claudeThread, "claudeAgent");
       yield* seedThread(codexThread, "codex");
       yield* seedMessage(claudeThread, "m1", "user", "Which database?", "2026-01-01T00:00:01.000Z");
